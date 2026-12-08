@@ -1,0 +1,4 @@
+project_id = "cpvvpoxgsoznyiizxzbt"
+
+[functions.kzhip-api]
+verify_jwt = false
