@@ -87,7 +87,7 @@ export default function MyReportsPage() {
                                 </div>
 
                                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[6px] bg-[#f7f6f3] px-3 py-2 text-[12px] text-[#555751]">
-                                    <span>Объект: {r.target_preview}</span>
+                                    <span>{r.target_preview}</span>
                                     {r.submission_id && (
                                         <Link
                                             href={`/?open=${r.submission_id}`}
