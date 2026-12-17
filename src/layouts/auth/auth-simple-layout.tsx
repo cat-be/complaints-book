@@ -20,7 +20,7 @@ export default function AuthSimpleLayout({
 
                 <div className="rounded-[12px] border border-[#e2e0da] bg-white p-6 shadow-[0_1px_2px_#20211f0a]">
                     <div className="mb-5 space-y-1">
-                        <h1 className="font-serif text-[24px] leading-[30px] font-normal text-[#20211f]">
+                        <h1 className="text-[22px] leading-[28px] font-semibold text-[#20211f]">
                             {title}
                         </h1>
                         {description && (

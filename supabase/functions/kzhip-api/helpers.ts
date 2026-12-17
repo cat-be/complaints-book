@@ -204,6 +204,9 @@ export function serializeLog(row: {
         case 'report.dismissed':
             summary = `отклонил(а) жалобу #${targetId}`;
             break;
+        case 'report.replied':
+            summary = `ответил(а) на жалобу #${targetId}`;
+            break;
         case 'category.created':
             summary = `создал(а) сферу «${String(meta.name ?? `#${targetId}`)}»`;
             break;

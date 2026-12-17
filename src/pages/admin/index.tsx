@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { apiGet, apiJson, ApiRequestError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { Link, navigate } from '@/lib/router';
+import { Link, navigate, useLocation } from '@/lib/router';
 import type { UserRole } from '@/types';
 import type { StatusOption, SubmissionStatus } from '@/types/kzhip';
 
@@ -29,7 +29,11 @@ type AdminReport = {
     reporter_nickname: string;
     reason: string;
     status: 'open' | 'reviewed' | 'dismissed';
+    is_new?: boolean;
     reviewer_nickname: string | null;
+    admin_reply?: string | null;
+    replied_by_nickname?: string | null;
+    replied_at_formatted?: string | null;
     created_at_formatted: string;
 };
 
@@ -79,17 +83,39 @@ type TabKey = 'submissions' | 'reports' | 'categories' | 'users' | 'logs';
 
 export default function AdminIndex() {
     const { user, ready } = useAuth();
+    const location = useLocation();
     const isAdmin = user?.role === 'admin';
     const isModerator = user?.role === 'admin' || user?.role === 'coauthor';
 
+    const requestedTab = useMemo(() => {
+        const t = new URLSearchParams(location.search).get('tab');
+        if (
+            t === 'submissions' ||
+            t === 'reports' ||
+            t === 'categories' ||
+            t === 'users' ||
+            t === 'logs'
+        ) {
+            return t;
+        }
+        return null;
+    }, [location.search]);
+
     const [loading, setLoading] = useState(true);
-    const [tab, setTab] = useState<TabKey>('submissions');
+    const [tab, setTab] = useState<TabKey>(requestedTab ?? 'submissions');
     const [submissions, setSubmissions] = useState<AdminSubmission[]>([]);
     const [reports, setReports] = useState<AdminReport[]>([]);
     const [logs, setLogs] = useState<AdminLog[]>([]);
     const [categories, setCategories] = useState<AdminCategory[]>([]);
     const [users, setUsers] = useState<AdminUser[]>([]);
     const [statusOptions, setStatusOptions] = useState<StatusOption[]>([]);
+    const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
+
+    useEffect(() => {
+        if (requestedTab) {
+            setTab(requestedTab);
+        }
+    }, [requestedTab]);
 
     useEffect(() => {
         if (!ready) return;
@@ -122,6 +148,19 @@ export default function AdminIndex() {
             cancelled = true;
         };
     }, [ready, isModerator]);
+
+    const newReportsCount = useMemo(
+        () => reports.filter((r) => r.is_new).length,
+        [reports],
+    );
+
+    useEffect(() => {
+        if (loading || tab !== 'reports' || newReportsCount === 0) {
+            return;
+        }
+        setReports((prev) => prev.map((r) => ({ ...r, is_new: false })));
+        void apiJson('/admin/reports/mark-seen', 'POST').catch(() => {});
+    }, [loading, tab, newReportsCount]);
 
     const [statusFilter, setStatusFilter] = useState('all');
     const [statusDrafts, setStatusDrafts] = useState<
@@ -157,11 +196,6 @@ export default function AdminIndex() {
         if (!log) return;
         setLogs((prev) => [log, ...prev]);
     };
-
-    const openReportsCount = useMemo(
-        () => reports.filter((r) => r.status === 'open').length,
-        [reports],
-    );
 
     const filteredSubmissions = useMemo(() => {
         if (statusFilter === 'all') return submissions;
@@ -251,13 +285,20 @@ export default function AdminIndex() {
         report: AdminReport,
         status: 'reviewed' | 'dismissed',
     ) => {
+        const reply = (replyDrafts[report.id] ?? '').trim();
         try {
             const res = await apiJson<{
                 message: string;
                 status: 'reviewed' | 'dismissed';
                 reviewer_nickname: string;
+                admin_reply?: string | null;
+                replied_by_nickname?: string | null;
+                replied_at_formatted?: string | null;
                 log?: AdminLog;
-            }>(`/admin/reports/${report.id}`, 'PATCH', { status });
+            }>(`/admin/reports/${report.id}`, 'PATCH', {
+                status,
+                reply: reply || undefined,
+            });
 
             setReports((prev) =>
                 prev.map((item) =>
@@ -265,11 +306,25 @@ export default function AdminIndex() {
                         ? {
                               ...item,
                               status: res.status,
+                              is_new: false,
                               reviewer_nickname: res.reviewer_nickname,
+                              admin_reply:
+                                  res.admin_reply !== undefined
+                                      ? res.admin_reply
+                                      : item.admin_reply,
+                              replied_by_nickname:
+                                  res.replied_by_nickname ??
+                                  item.replied_by_nickname,
+                              replied_at_formatted:
+                                  res.replied_at_formatted ??
+                                  item.replied_at_formatted,
                           }
                         : item,
                 ),
             );
+            if (reply) {
+                setReplyDrafts((prev) => ({ ...prev, [report.id]: '' }));
+            }
             prependLog(res.log);
             toast.success(res.message);
         } catch (err) {
@@ -277,6 +332,51 @@ export default function AdminIndex() {
                 err instanceof ApiRequestError
                     ? err.message
                     : 'Ошибка обновления жалобы.',
+            );
+        }
+    };
+
+    const handleReplyReport = async (report: AdminReport) => {
+        const reply = (replyDrafts[report.id] ?? '').trim();
+        if (reply.length < 2) {
+            toast.error('Введите ответ (минимум 2 символа).');
+            return;
+        }
+
+        try {
+            const res = await apiJson<{
+                message: string;
+                admin_reply: string;
+                replied_by_nickname: string;
+                replied_at_formatted: string;
+                status: 'open' | 'reviewed' | 'dismissed';
+                reviewer_nickname: string | null;
+                log?: AdminLog;
+            }>(`/admin/reports/${report.id}/reply`, 'POST', { reply });
+
+            setReports((prev) =>
+                prev.map((item) =>
+                    item.id === report.id
+                        ? {
+                              ...item,
+                              is_new: false,
+                              admin_reply: res.admin_reply,
+                              replied_by_nickname: res.replied_by_nickname,
+                              replied_at_formatted: res.replied_at_formatted,
+                              status: res.status,
+                              reviewer_nickname: res.reviewer_nickname,
+                          }
+                        : item,
+                ),
+            );
+            setReplyDrafts((prev) => ({ ...prev, [report.id]: '' }));
+            prependLog(res.log);
+            toast.success(res.message);
+        } catch (err) {
+            toast.error(
+                err instanceof ApiRequestError
+                    ? err.message
+                    : 'Не удалось отправить ответ.',
             );
         }
     };
@@ -494,8 +594,8 @@ export default function AdminIndex() {
         {
             key: 'reports',
             label:
-                openReportsCount > 0
-                    ? `Жалобы на нарушения (${openReportsCount} новых)`
+                newReportsCount > 0
+                    ? `Жалобы на нарушения (${newReportsCount} новых)`
                     : 'Жалобы на нарушения',
         },
         ...(isAdmin
@@ -528,7 +628,7 @@ export default function AdminIndex() {
                 </header>
 
                 <main className="mx-auto w-[min(100%-32px,1440px)] py-8 md:w-[min(100%-48px,1440px)]">
-                    <h1 className="mb-5 font-serif text-[28px] font-normal text-[#20211f]">
+                    <h1 className="mb-5 text-[26px] font-semibold text-[#20211f]">
                         Панель управления
                     </h1>
 
@@ -597,7 +697,7 @@ export default function AdminIndex() {
                                                     {sub.author_display} ·{' '}
                                                     {sub.created_at_formatted}
                                                 </div>
-                                                <div className="mt-1 font-serif text-[17px] text-[#20211f]">
+                                                <div className="mt-1 text-[17px] font-semibold text-[#20211f]">
                                                     {sub.title}
                                                 </div>
                                                 <div className="mt-1 text-[12px] text-[#555751]">
@@ -736,34 +836,89 @@ export default function AdminIndex() {
                                         <p className="mt-2 text-[13px] text-[#20211f]">
                                             Причина: {r.reason}
                                         </p>
-                                        {r.status === 'open' && (
-                                            <div className="mt-3 flex gap-2">
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        void handleUpdateReport(
-                                                            r,
-                                                            'reviewed',
+                                        {r.admin_reply && (
+                                            <div className="mt-2.5 rounded-[8px] border border-[#e2e0da] bg-[#f7f6f3] p-3 text-[12px]">
+                                                <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#777972]">
+                                                    <span className="font-semibold text-[#20211f]">
+                                                        Ответ (
+                                                        {r.replied_by_nickname ??
+                                                            'верх'}
                                                         )
-                                                    }
-                                                    className="min-h-8 cursor-pointer rounded-[6px] bg-[#20211f] px-3 text-[12px] font-medium text-white hover:bg-[#3b3c39]"
-                                                >
-                                                    Рассмотрено
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        void handleUpdateReport(
-                                                            r,
-                                                            'dismissed',
-                                                        )
-                                                    }
-                                                    className="min-h-8 cursor-pointer rounded-[6px] border border-[#e2e0da] bg-white px-3 text-[12px] text-[#555751] hover:bg-[#f0efeb]"
-                                                >
-                                                    Отклонить
-                                                </button>
+                                                    </span>
+                                                    {r.replied_at_formatted && (
+                                                        <span>
+                                                            {
+                                                                r.replied_at_formatted
+                                                            }
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <p className="whitespace-pre-line text-[#20211f]">
+                                                    {r.admin_reply}
+                                                </p>
                                             </div>
                                         )}
+                                        <div className="mt-3 space-y-2 border-t border-[#eeede9] pt-3">
+                                            <textarea
+                                                value={replyDrafts[r.id] ?? ''}
+                                                onChange={(e) =>
+                                                    setReplyDrafts((prev) => ({
+                                                        ...prev,
+                                                        [r.id]: e.target.value,
+                                                    }))
+                                                }
+                                                placeholder={
+                                                    r.admin_reply
+                                                        ? 'Обновить ответ отправителю жалобы...'
+                                                        : 'Написать ответ отправителю жалобы...'
+                                                }
+                                                maxLength={2000}
+                                                className="min-h-[68px] w-full resize-y rounded-[7px] border border-[#e2e0da] bg-white px-3 py-2 text-[12px] text-[#20211f] placeholder:text-[#777972]"
+                                            />
+                                            <div className="flex flex-wrap gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        void handleReplyReport(
+                                                            r,
+                                                        )
+                                                    }
+                                                    className="min-h-8 cursor-pointer rounded-[6px] border border-[#20211f] bg-white px-3 text-[12px] font-medium text-[#20211f] hover:bg-[#f0efeb]"
+                                                >
+                                                    {r.admin_reply
+                                                        ? 'Обновить ответ'
+                                                        : 'Ответить'}
+                                                </button>
+                                                {r.status === 'open' && (
+                                                    <>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                void handleUpdateReport(
+                                                                    r,
+                                                                    'reviewed',
+                                                                )
+                                                            }
+                                                            className="min-h-8 cursor-pointer rounded-[6px] bg-[#20211f] px-3 text-[12px] font-medium text-white hover:bg-[#3b3c39]"
+                                                        >
+                                                            Рассмотрено
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                void handleUpdateReport(
+                                                                    r,
+                                                                    'dismissed',
+                                                                )
+                                                            }
+                                                            className="min-h-8 cursor-pointer rounded-[6px] border border-[#e2e0da] bg-white px-3 text-[12px] text-[#555751] hover:bg-[#f0efeb]"
+                                                        >
+                                                            Отклонить
+                                                        </button>
+                                                    </>
+                                                )}
+                                            </div>
+                                        </div>
                                     </div>
                                 ))
                             )}

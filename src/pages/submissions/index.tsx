@@ -323,7 +323,19 @@ export default function SubmissionsIndex() {
             );
         }
 
-        handleOpenDetail(item.submission_id);
+        if (item.type === 'report_new') {
+            navigate('/admin?tab=reports');
+            return;
+        }
+
+        if (item.type === 'report_reply') {
+            navigate('/my-reports');
+            return;
+        }
+
+        if (item.submission_id !== null) {
+            handleOpenDetail(item.submission_id);
+        }
     };
 
     const handleMarkAllNotificationsRead = async () => {
@@ -416,7 +428,7 @@ export default function SubmissionsIndex() {
 
                 <main className="mx-auto w-[min(100%-32px,1440px)] md:w-[min(100%-48px,1440px)]">
                     <section className="pt-8 pb-6">
-                        <h1 className="font-serif text-[26px] leading-[1.2] font-normal text-[#20211f] sm:text-[30px]">
+                        <h1 className="text-[26px] leading-[1.2] font-semibold text-[#20211f] sm:text-[30px]">
                             Книга жалоб и предложений
                         </h1>
                     </section>

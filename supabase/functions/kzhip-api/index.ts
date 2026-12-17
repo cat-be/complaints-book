@@ -84,14 +84,17 @@ async function getNotificationsState(userId: number) {
         `,
         sql<{
             id: number;
-            submission_id: number;
+            type: string;
+            submission_id: number | null;
+            report_id: number | null;
             submission_title: string;
             actor_name: string;
             is_official: boolean;
+            message: string | null;
             read_at: Date | string | null;
             created_at: Date | string | null;
         }[]>`
-            SELECT id, submission_id, submission_title, actor_name, is_official, read_at, created_at
+            SELECT id, type, submission_id, report_id, submission_title, actor_name, is_official, message, read_at, created_at
             FROM kzhip.user_notifications
             WHERE user_id = ${userId}
             ORDER BY created_at DESC
@@ -103,10 +106,13 @@ async function getNotificationsState(userId: number) {
         unread_count: Number(countRows[0]?.cnt ?? 0),
         items: items.map((n) => ({
             id: Number(n.id),
-            submission_id: Number(n.submission_id),
+            type: (n.type || 'comment') as 'comment' | 'comment_reply' | 'report_new' | 'report_reply',
+            submission_id: n.submission_id !== null ? Number(n.submission_id) : null,
+            report_id: n.report_id !== null ? Number(n.report_id) : null,
             submission_title: n.submission_title,
             actor_name: n.actor_name,
             is_official: Boolean(n.is_official),
+            message: n.message ?? null,
             is_read: n.read_at !== null,
             created_at_formatted: formatDayMonthTime(n.created_at),
         })),
@@ -1114,17 +1120,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
                 errors.content = [PROHIBITED_CONTENT_MESSAGE];
             }
 
+            let parentAuthorId: number | null = null;
+
             if (parentId !== null) {
                 if (!Number.isInteger(parentId) || parentId <= 0) {
                     errors.parent_id = ['Нельзя ответить на этот комментарий.'];
                 } else {
-                    const pRows = await sql<{ id: number }[]>`
-                        SELECT id FROM kzhip.comments
+                    const pRows = await sql<{ id: number; author_id: number | null }[]>`
+                        SELECT id, author_id FROM kzhip.comments
                         WHERE id = ${parentId} AND submission_id = ${submissionId} AND deleted_at IS NULL
                         LIMIT 1
                     `;
                     if (pRows.length === 0) {
                         errors.parent_id = ['Нельзя ответить на этот комментарий.'];
+                    } else if (pRows[0].author_id !== null) {
+                        parentAuthorId = Number(pRows[0].author_id);
                     }
                 }
             }
@@ -1153,6 +1163,19 @@ Deno.serve(async (req: Request): Promise<Response> => {
             `;
 
             const newComment = inserted[0];
+            const notifiedUserIds = new Set<number>();
+
+            if (parentAuthorId !== null && parentAuthorId !== Number(user.id)) {
+                await sql`
+                    INSERT INTO kzhip.user_notifications (
+                        user_id, type, submission_id, comment_id, actor_name, submission_title, is_official, created_at
+                    ) VALUES (
+                        ${parentAuthorId}, 'comment_reply', ${submissionId}, ${newComment.id},
+                        ${user.nickname}, ${submission.title.slice(0, 180)}, ${isOfficial}, NOW()
+                    )
+                `;
+                notifiedUserIds.add(parentAuthorId);
+            }
 
             const subscribers = await sql<{ user_id: number; notify_mode: string }[]>`
                 SELECT user_id, notify_mode
@@ -1163,17 +1186,22 @@ Deno.serve(async (req: Request): Promise<Response> => {
             `;
 
             for (const sub of subscribers) {
+                const subUserId = Number(sub.user_id);
+                if (notifiedUserIds.has(subUserId)) {
+                    continue;
+                }
                 if (sub.notify_mode === 'official' && !isOfficial) {
                     continue;
                 }
                 await sql`
                     INSERT INTO kzhip.user_notifications (
-                        user_id, submission_id, comment_id, actor_name, submission_title, is_official, created_at
+                        user_id, type, submission_id, comment_id, actor_name, submission_title, is_official, created_at
                     ) VALUES (
-                        ${sub.user_id}, ${submissionId}, ${newComment.id},
+                        ${subUserId}, 'comment', ${submissionId}, ${newComment.id},
                         ${user.nickname}, ${submission.title.slice(0, 180)}, ${isOfficial}, NOW()
                     )
                 `;
+                notifiedUserIds.add(subUserId);
             }
 
             return json(
@@ -1367,12 +1395,29 @@ Deno.serve(async (req: Request): Promise<Response> => {
                 return validationError(errors);
             }
 
-            const existsRows = type === 'submission'
-                ? await sql<{ id: number }[]>`SELECT id FROM kzhip.submissions WHERE id = ${targetId} LIMIT 1`
-                : await sql<{ id: number }[]>`SELECT id FROM kzhip.comments WHERE id = ${targetId} AND deleted_at IS NULL LIMIT 1`;
+            let targetSubmissionId: number | null = null;
+            let notifTitle = '';
 
-            if (existsRows.length === 0) {
-                return validationError({ reason: ['Объект для жалобы не найден или уже удалён.'] });
+            if (type === 'submission') {
+                const subTarget = await sql<{ id: number; title: string }[]>`
+                    SELECT id, title FROM kzhip.submissions WHERE id = ${targetId} LIMIT 1
+                `;
+                if (subTarget.length === 0) {
+                    return validationError({ reason: ['Объект для жалобы не найден или уже удалён.'] });
+                }
+                targetSubmissionId = Number(subTarget[0].id);
+                notifTitle = `Обращение №${targetSubmissionId}: ${subTarget[0].title}`.slice(0, 180);
+            } else {
+                const comTarget = await sql<{ id: number; submission_id: number; content: string }[]>`
+                    SELECT id, submission_id, content FROM kzhip.comments
+                    WHERE id = ${targetId} AND deleted_at IS NULL LIMIT 1
+                `;
+                if (comTarget.length === 0) {
+                    return validationError({ reason: ['Объект для жалобы не найден или уже удалён.'] });
+                }
+                targetSubmissionId = Number(comTarget[0].submission_id);
+                const snippet = comTarget[0].content.replace(/\s+/g, ' ').trim();
+                notifTitle = `Комментарий: ${snippet}`.slice(0, 180);
             }
 
             const alreadyRows = await sql<{ id: number }[]>`
@@ -1389,16 +1434,108 @@ Deno.serve(async (req: Request): Promise<Response> => {
                 });
             }
 
-            await sql`
+            const insertedReport = await sql<{ id: number }[]>`
                 INSERT INTO kzhip.content_reports (
                     reporter_id, reportable_type, reportable_id, reason, status, created_at, updated_at
                 ) VALUES (
                     ${user.id}, ${type}, ${targetId}, ${reason}, 'open', NOW(), NOW()
                 )
+                RETURNING id
+            `;
+            const newReportId = Number(insertedReport[0].id);
+
+            const staffUsers = await sql<{ id: number }[]>`
+                SELECT id FROM kzhip.users WHERE role IN ('admin', 'coauthor')
+            `;
+            for (const staff of staffUsers) {
+                await sql`
+                    INSERT INTO kzhip.user_notifications (
+                        user_id, type, submission_id, report_id, actor_name, submission_title, is_official, message, created_at
+                    ) VALUES (
+                        ${staff.id}, 'report_new', ${targetSubmissionId}, ${newReportId},
+                        ${user.nickname}, ${notifTitle}, false, ${reason.slice(0, 300)}, NOW()
+                    )
+                `;
+            }
+
+            return json({
+                message: 'Жалоба отправлена.',
+            });
+        }
+
+        // 10.1 GET /my-reports
+        if (method === 'GET' && route === '/my-reports') {
+            const user = await getAuthUser(req);
+            if (!user) return errorResponse('Требуется авторизация.', 401);
+
+            const rows = await sql<{
+                id: number;
+                reportable_type: 'submission' | 'comment';
+                reportable_id: number;
+                reason: string;
+                status: 'open' | 'reviewed' | 'dismissed';
+                admin_reply: string | null;
+                replied_at: Date | string | null;
+                replied_by_nickname: string | null;
+                reviewer_nickname: string | null;
+                created_at: Date | string | null;
+                sub_id: number | null;
+                sub_title: string | null;
+                com_sub_id: number | null;
+                com_content: string | null;
+                com_deleted_at: Date | string | null;
+            }[]>`
+                SELECT
+                    r.id, r.reportable_type, r.reportable_id, r.reason, r.status,
+                    r.admin_reply, r.replied_at, r.created_at,
+                    rep2.nickname AS replied_by_nickname,
+                    rev.nickname AS reviewer_nickname,
+                    s.id AS sub_id, s.title AS sub_title,
+                    c.submission_id AS com_sub_id, c.content AS com_content, c.deleted_at AS com_deleted_at
+                FROM kzhip.content_reports r
+                LEFT JOIN kzhip.users rev ON rev.id = r.reviewed_by
+                LEFT JOIN kzhip.users rep2 ON rep2.id = r.replied_by
+                LEFT JOIN kzhip.submissions s ON r.reportable_type = 'submission' AND s.id = r.reportable_id
+                LEFT JOIN kzhip.comments c ON r.reportable_type = 'comment' AND c.id = r.reportable_id
+                WHERE r.reporter_id = ${user.id}
+                ORDER BY r.created_at DESC
             `;
 
             return json({
-                message: 'Жалоба конфиденциально отправлена верху на рассмотрение.',
+                reports: rows.map((r) => {
+                    let submissionId: number | null = null;
+                    let targetPreview = '';
+                    if (r.reportable_type === 'submission') {
+                        submissionId = r.sub_id !== null ? Number(r.sub_id) : null;
+                        targetPreview = r.sub_id !== null
+                            ? `Обращение №${Number(r.sub_id)}: ${r.sub_title ?? ''}`
+                            : 'Обращение удалено';
+                    } else {
+                        submissionId = r.com_sub_id !== null ? Number(r.com_sub_id) : null;
+                        if (r.com_sub_id !== null) {
+                            targetPreview = r.com_deleted_at !== null
+                                ? 'Комментарий удалён'
+                                : (r.com_content ?? '').slice(0, 120) + ((r.com_content ?? '').length > 120 ? '...' : '');
+                        } else {
+                            targetPreview = 'Комментарий не найден';
+                        }
+                    }
+
+                    return {
+                        id: Number(r.id),
+                        reportable_type: r.reportable_type,
+                        reportable_id: Number(r.reportable_id),
+                        submission_id: submissionId,
+                        target_preview: targetPreview,
+                        reason: r.reason,
+                        status: r.status,
+                        reviewer_nickname: r.reviewer_nickname,
+                        admin_reply: r.admin_reply,
+                        replied_by_nickname: r.replied_by_nickname,
+                        replied_at_formatted: r.replied_at ? formatFullDateTime(r.replied_at) : null,
+                        created_at_formatted: formatFullDateTime(r.created_at),
+                    };
+                }),
             });
         }
 
@@ -1437,6 +1574,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
                     reportable_id: number;
                     reason: string;
                     status: 'open' | 'reviewed' | 'dismissed';
+                    seen_at: Date | string | null;
+                    admin_reply: string | null;
+                    replied_at: Date | string | null;
+                    replied_by_nickname: string | null;
                     reporter_nickname: string | null;
                     reviewer_nickname: string | null;
                     created_at: Date | string | null;
@@ -1447,14 +1588,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
                     com_deleted_at: Date | string | null;
                 }[]>`
                     SELECT
-                        r.id, r.reportable_type, r.reportable_id, r.reason, r.status, r.created_at,
+                        r.id, r.reportable_type, r.reportable_id, r.reason, r.status,
+                        r.seen_at, r.admin_reply, r.replied_at, r.created_at,
                         rep.nickname AS reporter_nickname,
                         rev.nickname AS reviewer_nickname,
+                        rep2.nickname AS replied_by_nickname,
                         s.id AS sub_id, s.title AS sub_title,
                         c.submission_id AS com_sub_id, c.content AS com_content, c.deleted_at AS com_deleted_at
                     FROM kzhip.content_reports r
                     LEFT JOIN kzhip.users rep ON rep.id = r.reporter_id
                     LEFT JOIN kzhip.users rev ON rev.id = r.reviewed_by
+                    LEFT JOIN kzhip.users rep2 ON rep2.id = r.replied_by
                     LEFT JOIN kzhip.submissions s ON r.reportable_type = 'submission' AND s.id = r.reportable_id
                     LEFT JOIN kzhip.comments c ON r.reportable_type = 'comment' AND c.id = r.reportable_id
                     ORDER BY r.created_at DESC
@@ -1560,7 +1704,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
                         reporter_nickname: r.reporter_nickname ?? 'Удалённый аккаунт',
                         reason: r.reason,
                         status: r.status,
+                        is_new: r.seen_at === null,
                         reviewer_nickname: r.reviewer_nickname,
+                        admin_reply: r.admin_reply,
+                        replied_by_nickname: r.replied_by_nickname,
+                        replied_at_formatted: r.replied_at ? formatFullDateTime(r.replied_at) : null,
                         created_at_formatted: formatFullDateTime(r.created_at),
                     };
                 }),
@@ -1708,31 +1856,107 @@ Deno.serve(async (req: Request): Promise<Response> => {
             });
         }
 
-        // PATCH /admin/reports/:id
-        const adminReportMatch = route.match(/^\/admin\/reports\/(\d+)$/);
-        if (method === 'PATCH' && adminReportMatch) {
+        // POST /admin/reports/mark-seen
+        if (method === 'POST' && route === '/admin/reports/mark-seen') {
             const actor = await getAuthUser(req);
             if (!actor) return errorResponse('Требуется авторизация.', 401);
             if (!isModerator(actor)) return errorResponse('Доступ запрещён.', 403);
 
-            const reportId = Number(adminReportMatch[1]);
+            await sql`
+                UPDATE kzhip.content_reports
+                SET seen_at = NOW()
+                WHERE seen_at IS NULL
+            `;
+            return json({ ok: true });
+        }
+
+        // POST /admin/reports/:id/reply
+        const adminReportReplyMatch = route.match(/^\/admin\/reports\/(\d+)\/reply$/);
+        if (method === 'POST' && adminReportReplyMatch) {
+            const actor = await getAuthUser(req);
+            if (!actor) return errorResponse('Требуется авторизация.', 401);
+            if (!isModerator(actor)) return errorResponse('Доступ запрещён.', 403);
+
+            const reportId = Number(adminReportReplyMatch[1]);
             const body = await parseBody(req);
-            const status = typeof body.status === 'string' ? body.status : '';
-            if (status !== 'reviewed' && status !== 'dismissed') {
-                return validationError({ status: ['Некорректный статус жалобы.'] });
+            const reply = typeof body.reply === 'string' ? body.reply.trim() : '';
+            const nextStatus = typeof body.status === 'string' && (body.status === 'reviewed' || body.status === 'dismissed')
+                ? body.status
+                : null;
+
+            if (!reply) {
+                return validationError({ reply: ['Введите текст ответа на жалобу.'] });
+            }
+            if (reply.length < 2) {
+                return validationError({ reply: ['Ответ должен содержать минимум 2 символа.'] });
+            }
+            if (reply.length > 2000) {
+                return validationError({ reply: ['Ответ не должен быть длиннее 2000 символов.'] });
             }
 
-            const existing = await sql<{ id: number }[]>`
-                SELECT id FROM kzhip.content_reports WHERE id = ${reportId} LIMIT 1
+            const existingRows = await sql<{
+                id: number;
+                reporter_id: number | null;
+                reportable_type: 'submission' | 'comment';
+                reportable_id: number;
+                status: 'open' | 'reviewed' | 'dismissed';
+                reviewer_nickname: string | null;
+            }[]>`
+                SELECT r.id, r.reporter_id, r.reportable_type, r.reportable_id, r.status, rev.nickname AS reviewer_nickname
+                FROM kzhip.content_reports r
+                LEFT JOIN kzhip.users rev ON rev.id = r.reviewed_by
+                WHERE r.id = ${reportId}
+                LIMIT 1
             `;
-            if (!existing[0]) return errorResponse('Жалоба не найдена.', 404);
+            const existing = existingRows[0];
+            if (!existing) return errorResponse('Жалоба не найдена.', 404);
+
+            let targetSubmissionId: number | null = null;
+            let notifTitle = `Жалоба #${reportId}`;
+            if (existing.reportable_type === 'submission') {
+                const subRows = await sql<{ id: number; title: string }[]>`
+                    SELECT id, title FROM kzhip.submissions WHERE id = ${existing.reportable_id} LIMIT 1
+                `;
+                if (subRows[0]) {
+                    targetSubmissionId = Number(subRows[0].id);
+                    notifTitle = `Обращение №${targetSubmissionId}: ${subRows[0].title}`.slice(0, 180);
+                }
+            } else {
+                const comRows = await sql<{ submission_id: number; content: string }[]>`
+                    SELECT submission_id, content FROM kzhip.comments WHERE id = ${existing.reportable_id} LIMIT 1
+                `;
+                if (comRows[0]) {
+                    targetSubmissionId = Number(comRows[0].submission_id);
+                    notifTitle = `Комментарий: ${comRows[0].content.replace(/\s+/g, ' ').trim()}`.slice(0, 180);
+                }
+            }
 
             const logRow = await sql.begin(async (tx) => {
-                await tx`
-                    UPDATE kzhip.content_reports
-                    SET status = ${status}, reviewed_by = ${actor.id}, reviewed_at = NOW(), updated_at = NOW()
-                    WHERE id = ${reportId}
-                `;
+                if (nextStatus) {
+                    await tx`
+                        UPDATE kzhip.content_reports
+                        SET admin_reply = ${reply},
+                            replied_by = ${actor.id},
+                            replied_at = NOW(),
+                            seen_at = COALESCE(seen_at, NOW()),
+                            status = ${nextStatus},
+                            reviewed_by = ${actor.id},
+                            reviewed_at = NOW(),
+                            updated_at = NOW()
+                        WHERE id = ${reportId}
+                    `;
+                } else {
+                    await tx`
+                        UPDATE kzhip.content_reports
+                        SET admin_reply = ${reply},
+                            replied_by = ${actor.id},
+                            replied_at = NOW(),
+                            seen_at = COALESCE(seen_at, NOW()),
+                            updated_at = NOW()
+                        WHERE id = ${reportId}
+                    `;
+                }
+
                 const insertedLog = await tx<{
                     id: number;
                     action: string;
@@ -1743,19 +1967,132 @@ Deno.serve(async (req: Request): Promise<Response> => {
                     created_at: Date | string | null;
                 }[]>`
                     INSERT INTO kzhip.moderation_logs (
-                        actor_id, action, target_type, target_id, created_at
+                        actor_id, action, target_type, target_id, reason, created_at
                     ) VALUES (
-                        ${actor.id}, ${`report.${status}`}, 'report', ${reportId}, NOW()
+                        ${actor.id}, 'report.replied', 'report', ${reportId}, ${reply.slice(0, 500)}, NOW()
                     )
                     RETURNING id, action, target_type, target_id, reason, metadata, created_at
                 `;
                 return insertedLog[0];
             });
 
+            if (existing.reporter_id !== null && Number(existing.reporter_id) !== Number(actor.id)) {
+                await sql`
+                    INSERT INTO kzhip.user_notifications (
+                        user_id, type, submission_id, report_id, actor_name, submission_title, is_official, message, created_at
+                    ) VALUES (
+                        ${existing.reporter_id}, 'report_reply', ${targetSubmissionId}, ${reportId},
+                        ${actor.nickname}, ${notifTitle}, true, ${reply.slice(0, 300)}, NOW()
+                    )
+                `;
+            }
+
+            return json({
+                message: 'Ответ на жалобу отправлен.',
+                admin_reply: reply,
+                replied_by_nickname: actor.nickname,
+                replied_at_formatted: formatFullDateTime(new Date()),
+                status: nextStatus ?? existing.status,
+                reviewer_nickname: nextStatus ? actor.nickname : existing.reviewer_nickname,
+                log: serializeLog({ ...logRow, actor_nickname: actor.nickname }),
+            });
+        }
+
+        // PATCH /admin/reports/:id
+        const adminReportMatch = route.match(/^\/admin\/reports\/(\d+)$/);
+        if (method === 'PATCH' && adminReportMatch) {
+            const actor = await getAuthUser(req);
+            if (!actor) return errorResponse('Требуется авторизация.', 401);
+            if (!isModerator(actor)) return errorResponse('Доступ запрещён.', 403);
+
+            const reportId = Number(adminReportMatch[1]);
+            const body = await parseBody(req);
+            const status = typeof body.status === 'string' ? body.status : '';
+            const reply = typeof body.reply === 'string' ? body.reply.trim() : '';
+
+            if (status !== 'reviewed' && status !== 'dismissed') {
+                return validationError({ status: ['Некорректный статус жалобы.'] });
+            }
+            if (reply.length > 2000) {
+                return validationError({ reply: ['Ответ не должен быть длиннее 2000 символов.'] });
+            }
+
+            const existingRows = await sql<{
+                id: number;
+                reporter_id: number | null;
+                reportable_type: 'submission' | 'comment';
+                reportable_id: number;
+                admin_reply: string | null;
+                replied_at: Date | string | null;
+            }[]>`
+                SELECT id, reporter_id, reportable_type, reportable_id, admin_reply, replied_at
+                FROM kzhip.content_reports WHERE id = ${reportId} LIMIT 1
+            `;
+            const existing = existingRows[0];
+            if (!existing) return errorResponse('Жалоба не найдена.', 404);
+
+            const logRow = await sql.begin(async (tx) => {
+                if (reply) {
+                    await tx`
+                        UPDATE kzhip.content_reports
+                        SET status = ${status},
+                            reviewed_by = ${actor.id},
+                            reviewed_at = NOW(),
+                            seen_at = COALESCE(seen_at, NOW()),
+                            admin_reply = ${reply},
+                            replied_by = ${actor.id},
+                            replied_at = NOW(),
+                            updated_at = NOW()
+                        WHERE id = ${reportId}
+                    `;
+                } else {
+                    await tx`
+                        UPDATE kzhip.content_reports
+                        SET status = ${status},
+                            reviewed_by = ${actor.id},
+                            reviewed_at = NOW(),
+                            seen_at = COALESCE(seen_at, NOW()),
+                            updated_at = NOW()
+                        WHERE id = ${reportId}
+                    `;
+                }
+                const insertedLog = await tx<{
+                    id: number;
+                    action: string;
+                    target_type: string;
+                    target_id: number;
+                    reason: string | null;
+                    metadata: unknown;
+                    created_at: Date | string | null;
+                }[]>`
+                    INSERT INTO kzhip.moderation_logs (
+                        actor_id, action, target_type, target_id, reason, created_at
+                    ) VALUES (
+                        ${actor.id}, ${`report.${status}`}, 'report', ${reportId}, ${reply ? reply.slice(0, 500) : null}, NOW()
+                    )
+                    RETURNING id, action, target_type, target_id, reason, metadata, created_at
+                `;
+                return insertedLog[0];
+            });
+
+            if (reply && existing.reporter_id !== null && Number(existing.reporter_id) !== Number(actor.id)) {
+                await sql`
+                    INSERT INTO kzhip.user_notifications (
+                        user_id, type, submission_id, report_id, actor_name, submission_title, is_official, message, created_at
+                    ) VALUES (
+                        ${existing.reporter_id}, 'report_reply', NULL, ${reportId},
+                        ${actor.nickname}, ${`Жалоба #${reportId}`}, true, ${reply.slice(0, 300)}, NOW()
+                    )
+                `;
+            }
+
             return json({
                 message: 'Статус жалобы обновлён.',
                 status,
                 reviewer_nickname: actor.nickname,
+                admin_reply: reply || existing.admin_reply,
+                replied_by_nickname: reply ? actor.nickname : null,
+                replied_at_formatted: reply ? formatFullDateTime(new Date()) : (existing.replied_at ? formatFullDateTime(existing.replied_at) : null),
                 log: serializeLog({ ...logRow, actor_nickname: actor.nickname }),
             });
         }

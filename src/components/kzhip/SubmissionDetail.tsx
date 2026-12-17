@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CommentForm } from '@/components/kzhip/CommentForm';
 import { CommentList } from '@/components/kzhip/CommentList';
 import { BBCodeText } from '@/lib/bbcode';
@@ -69,11 +70,31 @@ export function SubmissionDetail({
     const [selectionQuote, setSelectionQuote] = useState<SelectionQuote | null>(
         null,
     );
+    const [canScrollModal, setCanScrollModal] = useState(false);
+    const [scrollDirection, setScrollDirection] = useState<'down' | 'up'>(
+        'down',
+    );
 
     const modalScrollRef = useRef<HTMLDivElement | null>(null);
     const commentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
     const formSectionRef = useRef<HTMLDivElement | null>(null);
     const highlightTimerRef = useRef<number | null>(null);
+
+    const updateScrollIndicator = useCallback(() => {
+        const el = modalScrollRef.current;
+        if (!el) {
+            setCanScrollModal(false);
+            return;
+        }
+        const maxScroll = el.scrollHeight - el.clientHeight;
+        if (maxScroll <= 40) {
+            setCanScrollModal(false);
+            setScrollDirection('down');
+            return;
+        }
+        setCanScrollModal(true);
+        setScrollDirection(el.scrollTop >= maxScroll * 0.45 ? 'up' : 'down');
+    }, []);
 
     useEffect(() => {
         if (open && detail && modalScrollRef.current) {
@@ -84,7 +105,24 @@ export function SubmissionDetail({
         setExpandedBranches({});
         setSelectionQuote(null);
         setHighlightedTarget(null);
-    }, [open, detail?.id]);
+        requestAnimationFrame(updateScrollIndicator);
+    }, [open, detail?.id, updateScrollIndicator]);
+
+    useEffect(() => {
+        if (!open) return;
+        const id = requestAnimationFrame(updateScrollIndicator);
+        window.addEventListener('resize', updateScrollIndicator);
+        return () => {
+            cancelAnimationFrame(id);
+            window.removeEventListener('resize', updateScrollIndicator);
+        };
+    }, [
+        open,
+        loading,
+        detail?.comments.length,
+        expandedBranches,
+        updateScrollIndicator,
+    ]);
 
     useEffect(() => {
         return () => {
@@ -216,15 +254,14 @@ export function SubmissionDetail({
         });
     };
 
-    const scrollToTop = () => {
-        modalScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-    };
-
-    const scrollToBottom = () => {
-        formSectionRef.current?.scrollIntoView({
-            behavior: 'smooth',
-            block: 'end',
-        });
+    const handleFloatingScrollClick = () => {
+        const el = modalScrollRef.current;
+        if (!el) return;
+        if (scrollDirection === 'down') {
+            el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+        } else {
+            el.scrollTo({ top: 0, behavior: 'smooth' });
+        }
     };
 
     return (
@@ -238,6 +275,28 @@ export function SubmissionDetail({
             }}
             className="fixed inset-0 z-40 flex items-center justify-center bg-[#17181575] p-4"
         >
+            {canScrollModal && !loading && detail && (
+                <button
+                    type="button"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        handleFloatingScrollClick();
+                    }}
+                    aria-label={
+                        scrollDirection === 'down'
+                            ? 'Прокрутить вниз'
+                            : 'Прокрутить наверх'
+                    }
+                    className="fixed right-5 bottom-5 z-50 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-[#cfcdc6] bg-white text-[#20211f] opacity-50 shadow-[0_4px_16px_#1718151f] transition-opacity duration-200 hover:opacity-100 sm:right-8 sm:bottom-8"
+                >
+                    {scrollDirection === 'down' ? (
+                        <ArrowDown className="h-5 w-5" />
+                    ) : (
+                        <ArrowUp className="h-5 w-5" />
+                    )}
+                </button>
+            )}
+
             {selectionQuote && user && (
                 <button
                     type="button"
@@ -255,6 +314,7 @@ export function SubmissionDetail({
 
             <div
                 ref={modalScrollRef}
+                onScroll={updateScrollIndicator}
                 onMouseUp={handleTextMouseUp}
                 className="relative max-h-[90vh] w-[min(700px,100%)] overflow-auto rounded-[12px] border border-[#e2e0da] bg-white p-6 shadow-[0_12px_32px_#1718151a]"
             >
@@ -298,7 +358,7 @@ export function SubmissionDetail({
                             </button>
                         </div>
 
-                        <h2 className="mt-3.5 mb-2 font-serif text-[22px] leading-7 font-normal text-[#20211f]">
+                        <h2 className="mt-3.5 mb-2 text-[20px] leading-7 font-semibold text-[#20211f]">
                             {detail.title}
                         </h2>
 
@@ -466,15 +526,6 @@ export function SubmissionDetail({
                                 <h3 className="text-[14px] font-semibold text-[#20211f]">
                                     Комментарии ({detail.comments.length})
                                 </h3>
-                                {detail.comments.length >= 4 && (
-                                    <button
-                                        type="button"
-                                        onClick={scrollToBottom}
-                                        className="cursor-pointer rounded-[6px] border border-[#e2e0da] bg-[#f7f6f3] px-2.5 py-1 text-[11px] text-[#555751] hover:bg-[#f0efeb] hover:text-[#20211f]"
-                                    >
-                                        ↓ Вниз
-                                    </button>
-                                )}
                             </div>
 
                             <CommentList
@@ -534,18 +585,6 @@ export function SubmissionDetail({
                                 />
                             </div>
                         </div>
-
-                        {detail.comments.length >= 4 && (
-                            <div className="mt-5 flex justify-end border-t border-[#eeede9] pt-4">
-                                <button
-                                    type="button"
-                                    onClick={scrollToTop}
-                                    className="min-h-9 cursor-pointer rounded-[8px] border border-[#e2e0da] bg-[#f7f6f3] px-3.5 py-1.5 text-[12px] text-[#555751] hover:bg-[#f0efeb] hover:text-[#20211f]"
-                                >
-                                    ↑ Наверх
-                                </button>
-                            </div>
-                        )}
                     </>
                 )}
             </div>

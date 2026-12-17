@@ -26,14 +26,14 @@ export function ReportModal({ target, onClose }: Props) {
         setError(null);
 
         try {
-            await apiJson('/reports', 'POST', {
+            const res = await apiJson<{ message?: string }>('/reports', 'POST', {
                 reportable_type: target.type,
                 reportable_id: target.id,
                 reason,
             });
 
             setReason('');
-            toast.success('Жалоба конфиденциально отправлена верху.');
+            toast.success(res.message || 'Жалоба отправлена.');
             onClose();
         } catch (err) {
             if (err instanceof ApiRequestError) {
@@ -63,7 +63,7 @@ export function ReportModal({ target, onClose }: Props) {
             className="fixed inset-0 z-50 flex items-center justify-center bg-[#17181575] p-4"
         >
             <div className="w-[min(460px,100%)] rounded-[12px] border border-[#e2e0da] bg-white p-6 shadow-[0_12px_32px_#1718151a]">
-                <h2 className="mb-1 font-serif text-[20px] font-normal text-[#20211f]">
+                <h2 className="mb-1 text-[20px] font-semibold text-[#20211f]">
                     Пожаловаться на нарушение
                 </h2>
                 <p className="mb-4 text-[12px] leading-[18px] text-[#777972]">

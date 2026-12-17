@@ -1,3 +1,4 @@
+import { Bell } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '@/lib/auth';
@@ -13,6 +14,19 @@ type Props = {
     onMarkAllNotificationsRead?: () => void;
 };
 
+function getNotificationBadgeLabel(item: NotificationItem): string {
+    switch (item.type) {
+        case 'report_new':
+            return 'Новая жалоба';
+        case 'report_reply':
+            return 'Ответ на вашу жалобу';
+        case 'comment_reply':
+            return 'Ответ на ваш комментарий';
+        default:
+            return item.is_official ? 'Ответ верха' : 'Комментарий';
+    }
+}
+
 export function Header({
     user,
     notifications,
@@ -20,7 +34,7 @@ export function Header({
     onSelectNotification,
     onMarkAllNotificationsRead,
 }: Props) {
-    const { logout } = useAuth();
+    const { logout, refreshMe } = useAuth();
     const isModerator =
         user?.role === 'coauthor' || user?.role === 'admin';
     const [notifOpen, setNotifOpen] = useState(false);
@@ -61,14 +75,27 @@ export function Header({
                         <div ref={notifRef} className="relative">
                             <button
                                 type="button"
-                                onClick={() => setNotifOpen((v) => !v)}
-                                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-[8px] border border-[#e2e0da] bg-white px-3 py-1.5 text-[13px] font-medium text-[#20211f] transition-colors hover:bg-[#f0efeb]"
+                                onClick={() => {
+                                    const next = !notifOpen;
+                                    setNotifOpen(next);
+                                    if (next) {
+                                        void refreshMe();
+                                    }
+                                }}
+                                aria-label="Уведомления"
+                                title={
+                                    unreadCount > 0
+                                        ? `Уведомления (${unreadCount})`
+                                        : 'Уведомления'
+                                }
+                                className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-[8px] border border-[#e2e0da] bg-white text-[#20211f] transition-colors hover:bg-[#f0efeb]"
                             >
-                                <span>Уведомления</span>
+                                <Bell className="h-4 w-4" />
                                 {unreadCount > 0 && (
-                                    <span className="rounded-[5px] bg-[#20211f] px-1.5 py-0.5 text-[11px] leading-none text-white">
-                                        {unreadCount}
-                                    </span>
+                                    <span
+                                        aria-hidden="true"
+                                        className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#dc2626] ring-2 ring-white"
+                                    />
                                 )}
                             </button>
 
@@ -77,6 +104,9 @@ export function Header({
                                     <div className="mb-2 flex items-center justify-between border-b border-[#efeee9] pb-2">
                                         <span className="text-[13px] font-semibold text-[#20211f]">
                                             Уведомления
+                                            {unreadCount > 0
+                                                ? ` (${unreadCount})`
+                                                : ''}
                                         </span>
                                         {unreadCount > 0 &&
                                             onMarkAllNotificationsRead && (
@@ -116,9 +146,9 @@ export function Header({
                                                 >
                                                     <div className="flex items-center justify-between gap-2 text-[11px] text-[#777972]">
                                                         <span>
-                                                            {item.is_official
-                                                                ? 'Ответ верха'
-                                                                : 'Комментарий'}
+                                                            {getNotificationBadgeLabel(
+                                                                item,
+                                                            )}
                                                         </span>
                                                         <span>
                                                             {
@@ -127,10 +157,52 @@ export function Header({
                                                         </span>
                                                     </div>
                                                     <div className="mt-0.5 leading-[17px]">
-                                                        <b>{item.actor_name}</b>{' '}
-                                                        в «
-                                                        {item.submission_title}»
+                                                        {item.type ===
+                                                        'report_new' ? (
+                                                            <>
+                                                                <b>
+                                                                    {
+                                                                        item.actor_name
+                                                                    }
+                                                                </b>{' '}
+                                                                пожаловался(ась):{' '}
+                                                                «
+                                                                {
+                                                                    item.submission_title
+                                                                }
+                                                                »
+                                                            </>
+                                                        ) : item.type ===
+                                                          'report_reply' ? (
+                                                            <>
+                                                                <b>
+                                                                    {
+                                                                        item.actor_name
+                                                                    }
+                                                                </b>{' '}
+                                                                ответил(а) на
+                                                                вашу жалобу
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <b>
+                                                                    {
+                                                                        item.actor_name
+                                                                    }
+                                                                </b>{' '}
+                                                                в «
+                                                                {
+                                                                    item.submission_title
+                                                                }
+                                                                »
+                                                            </>
+                                                        )}
                                                     </div>
+                                                    {item.message && (
+                                                        <div className="mt-1 line-clamp-2 text-[11px] text-[#777972]">
+                                                            {item.message}
+                                                        </div>
+                                                    )}
                                                 </button>
                                             ))}
                                         </div>
@@ -138,6 +210,13 @@ export function Header({
                                 </div>
                             )}
                         </div>
+
+                        <Link
+                            href="/my-reports"
+                            className="inline-flex min-h-9 items-center rounded-[8px] border border-[#e2e0da] bg-white px-3 py-1.5 text-[13px] font-medium text-[#20211f] transition-colors hover:bg-[#f0efeb]"
+                        >
+                            Мои жалобы
+                        </Link>
 
                         {isModerator && (
                             <Link

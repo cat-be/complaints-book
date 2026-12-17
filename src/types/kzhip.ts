@@ -129,13 +129,37 @@ export type ReportTarget = {
     id: number;
 };
 
+export type NotificationType =
+    | 'comment'
+    | 'comment_reply'
+    | 'report_new'
+    | 'report_reply';
+
 export type NotificationItem = {
     id: number;
-    submission_id: number;
+    type?: NotificationType;
+    submission_id: number | null;
+    report_id?: number | null;
     submission_title: string;
     actor_name: string;
     is_official: boolean;
+    message?: string | null;
     is_read: boolean;
+    created_at_formatted: string;
+};
+
+export type UserReportItem = {
+    id: number;
+    reportable_type: 'submission' | 'comment';
+    reportable_id: number;
+    submission_id: number | null;
+    target_preview: string;
+    reason: string;
+    status: 'open' | 'reviewed' | 'dismissed';
+    reviewer_nickname: string | null;
+    admin_reply: string | null;
+    replied_by_nickname: string | null;
+    replied_at_formatted: string | null;
     created_at_formatted: string;
 };
 

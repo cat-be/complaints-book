@@ -175,7 +175,7 @@ export function CreateSubmissionModal({
             <div className="max-h-[90vh] w-[min(560px,100%)] overflow-auto rounded-[12px] border border-[#e2e0da] bg-white p-6 shadow-[0_12px_32px_#1718151a]">
                 <h2
                     id="create-submission-title"
-                    className="mb-1 font-serif text-[24px] leading-[30px] font-normal text-[#20211f]"
+                    className="mb-1 text-[22px] leading-[28px] font-semibold text-[#20211f]"
                 >
                     Новое обращение
                 </h2>

@@ -36,7 +36,23 @@ export function SubmissionCard({
     onReport,
 }: Props) {
     return (
-        <article className="rounded-[12px] border border-[#e2e0da] bg-white p-5 shadow-[0_1px_2px_#20211f0a]">
+        <article
+            onClick={(e) => {
+                const target = e.target as HTMLElement;
+                if (
+                    target.closest(
+                        'button, a, select, input, textarea, label',
+                    )
+                ) {
+                    return;
+                }
+                if (window.getSelection()?.toString().trim()) {
+                    return;
+                }
+                onOpenDetail(submission.id);
+            }}
+            className="cursor-pointer rounded-[12px] border border-[#e2e0da] bg-white p-5 shadow-[0_1px_2px_#20211f0a] transition-colors hover:border-[#cfcdc6]"
+        >
             <div className="flex min-h-5 flex-wrap items-center gap-2 text-[12px] leading-4 text-[#777972]">
                 <span className="rounded-[5px] border border-[#e2e0da] bg-transparent px-[7px] py-[3px] text-[11px] leading-4 font-medium text-[#555751]">
                     {submission.type_label}
@@ -55,7 +71,7 @@ export function SubmissionCard({
                 </span>
             </div>
 
-            <h2 className="mt-3 mb-1.5 font-serif text-[18px] leading-6 font-medium text-[#20211f]">
+            <h2 className="mt-3 mb-1.5 text-[18px] leading-6 font-semibold text-[#20211f]">
                 {submission.title}
             </h2>
 
