@@ -28,6 +28,7 @@ const CORS_HEADERS: Record<string, string> = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-kzhip-token',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    'Access-Control-Max-Age': '86400',
 };
 
 function json(data: unknown, status = 200): Response {
@@ -36,6 +37,7 @@ function json(data: unknown, status = 200): Response {
         headers: {
             ...CORS_HEADERS,
             'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
         },
     });
 }
@@ -59,7 +61,10 @@ async function parseBody(req: Request): Promise<Record<string, unknown>> {
 }
 
 async function getAuthUser(req: Request): Promise<DbUser | null> {
-    const token = req.headers.get('x-kzhip-token')?.trim();
+    let token = req.headers.get('x-kzhip-token')?.trim() ?? '';
+    if (!token && req.method.toUpperCase() === 'GET') {
+        token = new URL(req.url).searchParams.get('_t')?.trim() ?? '';
+    }
     if (!token) {
         return null;
     }
@@ -642,6 +647,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
                 Array<{ path: string; original_name?: string; mime_type?: string; size?: number }>
             >(submission.evidence_files);
 
+            const skipFiles = new URL(req.url).searchParams.get('skip_files') === '1';
             const evidenceFiles: Array<{
                 index: number;
                 name: string;
@@ -650,23 +656,26 @@ Deno.serve(async (req: Request): Promise<Response> => {
                 url: string;
             }> = [];
 
-            if (canViewFiles && Array.isArray(rawFiles) && rawFiles.length > 0) {
+            if (!skipFiles && canViewFiles && Array.isArray(rawFiles) && rawFiles.length > 0) {
                 const admin = getSupabaseAdmin();
-                for (let idx = 0; idx < rawFiles.length; idx++) {
-                    const file = rawFiles[idx];
-                    if (!file?.path) continue;
-                    const { data: signed } = await admin.storage
-                        .from(EVIDENCE_BUCKET)
-                        .createSignedUrl(file.path, 3600);
-                    if (signed?.signedUrl) {
-                        evidenceFiles.push({
+                const signedResults = await Promise.all(
+                    rawFiles.map(async (file, idx) => {
+                        if (!file?.path) return null;
+                        const { data: signed } = await admin.storage
+                            .from(EVIDENCE_BUCKET)
+                            .createSignedUrl(file.path, 3600);
+                        if (!signed?.signedUrl) return null;
+                        return {
                             index: idx,
                             name: file.original_name ?? 'Файл',
                             mime_type: file.mime_type ?? 'application/octet-stream',
                             size: Number(file.size ?? 0),
                             url: signed.signedUrl,
-                        });
-                    }
+                        };
+                    }),
+                );
+                for (const item of signedResults) {
+                    if (item) evidenceFiles.push(item);
                 }
             }
 

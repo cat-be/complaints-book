@@ -3,6 +3,7 @@ import {
     useCallback,
     useContext,
     useEffect,
+    useRef,
     useState,
     type ReactNode,
 } from 'react';
@@ -35,19 +36,31 @@ const EMPTY_NOTIFICATIONS: NotificationsState = { unread_count: 0, items: [] };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function isHomeHashRoute(): boolean {
+    if (typeof window === 'undefined') return true;
+    const raw = window.location.hash.replace(/^#/, '');
+    if (!raw || raw === '/' || raw.startsWith('/?')) return true;
+    return false;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
     const [notifications, setNotifications] =
         useState<NotificationsState>(EMPTY_NOTIFICATIONS);
     const [ready, setReady] = useState(false);
+    const inFlightRef = useRef(false);
 
-    const refreshMe = useCallback(async () => {
+    const refreshMe = useCallback(async (force = false) => {
         if (!getSessionToken()) {
             setUser(null);
             setNotifications(EMPTY_NOTIFICATIONS);
             setReady(true);
             return;
         }
+        if (inFlightRef.current && !force) {
+            return;
+        }
+        inFlightRef.current = true;
         try {
             const data = await apiGet<{
                 user: User | null;
@@ -59,26 +72,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 setSessionToken(null);
             }
         } catch {
-            setUser(null);
-            setNotifications(EMPTY_NOTIFICATIONS);
+            // Keep existing state on transient network failure if token still exists.
+            if (!getSessionToken()) {
+                setUser(null);
+                setNotifications(EMPTY_NOTIFICATIONS);
+            }
         } finally {
+            inFlightRef.current = false;
             setReady(true);
         }
     }, []);
 
     useEffect(() => {
-        void refreshMe();
+        if (isHomeHashRoute()) {
+            // On home route, /bootstrap already returns { user, notifications }.
+            setReady(true);
+        } else {
+            void refreshMe(true);
+        }
 
         const syncOnVisible = () => {
             if (
                 document.visibilityState === 'visible' &&
-                getSessionToken()
+                getSessionToken() &&
+                !isHomeHashRoute()
             ) {
                 void refreshMe();
             }
         };
 
-        const interval = window.setInterval(syncOnVisible, 10000);
+        const interval = window.setInterval(syncOnVisible, 15000);
         window.addEventListener('focus', syncOnVisible);
         document.addEventListener('visibilitychange', syncOnVisible);
 
@@ -143,7 +166,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 login,
                 register,
                 logout,
-                refreshMe,
+                refreshMe: () => refreshMe(true),
             }}
         >
             {children}

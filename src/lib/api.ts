@@ -24,6 +24,8 @@ export const SUPABASE_ANON_KEY =
     (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || '';
 
 const TOKEN_STORAGE_KEY = 'kzhip_session_token';
+const GET_TIMEOUT_MS = 12000;
+const MUTATION_TIMEOUT_MS = 20000;
 
 export function getSessionToken(): string | null {
     if (typeof window === 'undefined') return null;
@@ -45,7 +47,7 @@ export function setSessionToken(token: string | null, remember = true): void {
     }
 }
 
-function buildHeaders(isJson = true): Record<string, string> {
+function buildMutationHeaders(isJson = true): Record<string, string> {
     const headers: Record<string, string> = {
         Accept: 'application/json',
     };
@@ -71,6 +73,30 @@ function resolveUrl(path: string): string {
     return `${API_URL}${normalized}`;
 }
 
+function resolveGetUrl(path: string): string {
+    const base = resolveUrl(path);
+    const token = getSessionToken();
+    if (!token) {
+        return base;
+    }
+    const sep = base.includes('?') ? '&' : '?';
+    return `${base}${sep}_t=${encodeURIComponent(token)}`;
+}
+
+async function fetchWithTimeout(
+    url: string,
+    init: RequestInit,
+    timeoutMs: number,
+): Promise<Response> {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(url, { ...init, signal: controller.signal });
+    } finally {
+        window.clearTimeout(timer);
+    }
+}
+
 async function handleResponse<T>(response: Response): Promise<T> {
     const data = (await response.json().catch(() => ({}))) as {
         message?: string;
@@ -94,12 +120,33 @@ async function handleResponse<T>(response: Response): Promise<T> {
     return data as T;
 }
 
-export async function apiGet<T>(path: string): Promise<T> {
-    const response = await fetch(resolveUrl(path), {
-        method: 'GET',
-        headers: buildHeaders(false),
-    });
-    return handleResponse<T>(response);
+export async function apiGet<T>(path: string, retries = 1): Promise<T> {
+    let lastError: unknown;
+
+    for (let attempt = 0; attempt <= retries; attempt++) {
+        try {
+            // Simple CORS GET (only Accept header + optional _t param) avoids OPTIONS preflight roundtrips on Safari/mobile.
+            const response = await fetchWithTimeout(
+                resolveGetUrl(path),
+                {
+                    method: 'GET',
+                    headers: { Accept: 'application/json' },
+                },
+                GET_TIMEOUT_MS,
+            );
+            return await handleResponse<T>(response);
+        } catch (err) {
+            lastError = err;
+            if (err instanceof ApiRequestError) {
+                throw err;
+            }
+            if (attempt < retries) {
+                await new Promise((r) => window.setTimeout(r, 350));
+            }
+        }
+    }
+
+    throw lastError;
 }
 
 export async function apiJson<T>(
@@ -107,11 +154,15 @@ export async function apiJson<T>(
     method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     body?: Record<string, unknown>,
 ): Promise<T> {
-    const response = await fetch(resolveUrl(path), {
-        method,
-        headers: buildHeaders(true),
-        body: body ? JSON.stringify(body) : undefined,
-    });
+    const response = await fetchWithTimeout(
+        resolveUrl(path),
+        {
+            method,
+            headers: buildMutationHeaders(true),
+            body: body ? JSON.stringify(body) : undefined,
+        },
+        MUTATION_TIMEOUT_MS,
+    );
     return handleResponse<T>(response);
 }
 
@@ -119,10 +170,14 @@ export async function apiFormData<T>(
     path: string,
     formData: FormData,
 ): Promise<T> {
-    const response = await fetch(resolveUrl(path), {
-        method: 'POST',
-        headers: buildHeaders(false),
-        body: formData,
-    });
+    const response = await fetchWithTimeout(
+        resolveUrl(path),
+        {
+            method: 'POST',
+            headers: buildMutationHeaders(false),
+            body: formData,
+        },
+        35000,
+    );
     return handleResponse<T>(response);
 }

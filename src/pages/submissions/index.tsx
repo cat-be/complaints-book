@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CreateSubmissionModal } from '@/components/kzhip/CreateSubmissionModal';
 import { Filters } from '@/components/kzhip/Filters';
@@ -61,10 +61,14 @@ export default function SubmissionsIndex() {
     const [createOpen, setCreateOpen] = useState(false);
     const [detailOpen, setDetailOpen] = useState(false);
     const [detailLoading, setDetailLoading] = useState(false);
+    const [detailExtraLoading, setDetailExtraLoading] = useState(false);
+    const [detailError, setDetailError] = useState(false);
     const [detailData, setDetailData] = useState<SubmissionDetailData | null>(
         null,
     );
     const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+    const feedInFlightRef = useRef(false);
+    const detailInFlightRef = useRef(false);
 
     const initialParams = useMemo(
         () => new URLSearchParams(location.search),
@@ -90,6 +94,10 @@ export default function SubmissionsIndex() {
 
     const loadFeed = useCallback(
         async (silent = false) => {
+            if (silent && feedInFlightRef.current) {
+                return;
+            }
+            feedInFlightRef.current = true;
             try {
                 const data = await apiGet<BootstrapResponse>('/bootstrap');
                 setSubmissionItems(data.submissions);
@@ -107,6 +115,7 @@ export default function SubmissionsIndex() {
                     toast.error('Не удалось загрузить список обращений.');
                 }
             } finally {
+                feedInFlightRef.current = false;
                 if (!silent) {
                     setFeedLoading(false);
                 }
@@ -124,7 +133,7 @@ export default function SubmissionsIndex() {
             }
         };
 
-        const interval = window.setInterval(syncFeed, 10000);
+        const interval = window.setInterval(syncFeed, 20000);
         window.addEventListener('focus', syncFeed);
         document.addEventListener('visibilitychange', syncFeed);
 
@@ -182,30 +191,39 @@ export default function SubmissionsIndex() {
     }, [submissionItems, typeFilter, statusFilter, categoryFilter, searchInput]);
 
     const loadSubmissionDetail = useCallback(
-        async (submissionId: number, silent = false) => {
-            if (!silent) {
-                setDetailLoading(true);
+        async (
+            submissionId: number,
+            opts: { silent?: boolean; hasPreview?: boolean } = {},
+        ) => {
+            const { silent = false, hasPreview = false } = opts;
+            if (silent && detailInFlightRef.current) {
+                return;
             }
+            detailInFlightRef.current = true;
+
+            if (!silent) {
+                setDetailError(false);
+                if (hasPreview) {
+                    setDetailLoading(false);
+                    setDetailExtraLoading(true);
+                } else {
+                    setDetailLoading(true);
+                    setDetailExtraLoading(false);
+                }
+            }
+
             try {
-                const detail = await apiGet<SubmissionDetailData>(
-                    `/submissions/${submissionId}`,
-                );
+                const path = silent
+                    ? `/submissions/${submissionId}?skip_files=1`
+                    : `/submissions/${submissionId}`;
+                const detail = await apiGet<SubmissionDetailData>(path);
                 setDetailData((prev) => {
-                    if (
-                        prev &&
-                        prev.id === detail.id &&
-                        prev.evidence_files.length ===
-                            detail.evidence_files.length &&
-                        prev.evidence_files.every(
-                            (f, idx) =>
-                                f.name === detail.evidence_files[idx]?.name,
-                        )
-                    ) {
-                        // Preserve signed image URLs across silent polls so previews don't flicker.
+                    if (silent && prev && prev.id === detail.id) {
                         return { ...detail, evidence_files: prev.evidence_files };
                     }
                     return detail;
                 });
+                setDetailError(false);
 
                 setSubmissionItems((items) =>
                     items.map((item) =>
@@ -226,12 +244,19 @@ export default function SubmissionsIndex() {
                 );
             } catch {
                 if (!silent) {
-                    toast.error('Не удалось загрузить подробности обращения.');
-                    setDetailOpen(false);
+                    setDetailError(true);
+                    if (!hasPreview) {
+                        toast.error(
+                            'Не удалось загрузить подробности обращения.',
+                        );
+                        setDetailOpen(false);
+                    }
                 }
             } finally {
+                detailInFlightRef.current = false;
                 if (!silent) {
                     setDetailLoading(false);
+                    setDetailExtraLoading(false);
                 }
             }
         },
@@ -247,11 +272,11 @@ export default function SubmissionsIndex() {
 
         const syncDetail = () => {
             if (document.visibilityState === 'visible') {
-                void loadSubmissionDetail(activeDetailId, true);
+                void loadSubmissionDetail(activeDetailId, { silent: true });
             }
         };
 
-        const interval = window.setInterval(syncDetail, 4000);
+        const interval = window.setInterval(syncDetail, 6000);
         window.addEventListener('focus', syncDetail);
         document.addEventListener('visibilitychange', syncDetail);
 
@@ -270,6 +295,40 @@ export default function SubmissionsIndex() {
     }, [pendingOpenId, loadSubmissionDetail]);
 
     const handleOpenDetail = (submissionId: number) => {
+        const preview = submissionItems.find((s) => s.id === submissionId);
+        if (preview) {
+            setDetailData({
+                id: preview.id,
+                type: preview.type,
+                type_label: preview.type_label,
+                status: preview.status,
+                status_label: preview.status_label,
+                title: preview.title,
+                content: preview.content,
+                pros: preview.pros,
+                cons: preview.cons,
+                is_anonymous: preview.is_anonymous,
+                author_display: preview.author_display,
+                category: preview.category,
+                discussion_open: preview.discussion_open,
+                positive_count: preview.positive_count,
+                negative_count: preview.negative_count,
+                user_reaction: preview.user_reaction,
+                notify_mode: preview.notify_mode,
+                created_at_formatted: preview.created_at_formatted,
+                can_view_evidence: false,
+                evidence: null,
+                evidence_files: [],
+                has_evidence: false,
+                status_history: [],
+                comments: [],
+            });
+            setDetailOpen(true);
+            void loadSubmissionDetail(submissionId, { hasPreview: true });
+            return;
+        }
+
+        setDetailData(null);
         setDetailOpen(true);
         void loadSubmissionDetail(submissionId);
     };
@@ -586,11 +645,21 @@ export default function SubmissionsIndex() {
             <SubmissionDetail
                 open={detailOpen}
                 loading={detailLoading}
+                detailsLoading={detailExtraLoading}
+                detailsError={detailError}
                 detail={detailData}
                 user={user}
                 onClose={() => {
                     setDetailOpen(false);
                     setDetailData(null);
+                    setDetailError(false);
+                }}
+                onRetry={() => {
+                    if (detailData?.id) {
+                        void loadSubmissionDetail(detailData.id, {
+                            hasPreview: true,
+                        });
+                    }
                 }}
                 onToggleReaction={handleToggleReaction}
                 onChangeSubscription={handleChangeSubscription}

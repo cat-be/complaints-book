@@ -16,9 +16,12 @@ import type {
 type Props = {
     open: boolean;
     loading: boolean;
+    detailsLoading?: boolean;
+    detailsError?: boolean;
     detail: SubmissionDetailData | null;
     user: User | null;
     onClose: () => void;
+    onRetry?: () => void;
     onToggleReaction: (submissionId: number, value: -1 | 1) => void;
     onChangeSubscription: (submissionId: number, mode: NotifyMode) => void;
     onReport: (target: ReportTarget) => void;
@@ -50,9 +53,12 @@ const STATUS_BADGE_CLASSES: Record<SubmissionStatus, string> = {
 export function SubmissionDetail({
     open,
     loading,
+    detailsLoading = false,
+    detailsError = false,
     detail,
     user,
     onClose,
+    onRetry,
     onToggleReaction,
     onChangeSubscription,
     onReport,
@@ -574,36 +580,58 @@ export function SubmissionDetail({
                                 </h3>
                             </div>
 
-                            <CommentList
-                                comments={detail.comments}
-                                canReply={
-                                    user !== null &&
-                                    (detail.discussion_open || isModerator)
-                                }
-                                expandedBranches={expandedBranches}
-                                highlightedTarget={highlightedTarget}
-                                onToggleBranch={(id, expand) =>
-                                    setExpandedBranches((prev) => ({
-                                        ...prev,
-                                        [id]: expand,
-                                    }))
-                                }
-                                onReply={(comment) => {
-                                    setReplyTo(comment);
-                                    formSectionRef.current?.scrollIntoView({
-                                        behavior: 'smooth',
-                                        block: 'center',
-                                    });
-                                    requestAnimationFrame(() =>
-                                        commentTextareaRef.current?.focus(),
-                                    );
-                                }}
-                                onReport={onReport}
-                                onQuoteClick={handleQuoteClick}
-                                onCommentUpdated={(updated) =>
-                                    onCommentUpdated(detail.id, updated)
-                                }
-                            />
+                            {detailsLoading ? (
+                                <p className="py-3 text-[13px] text-[#777972]">
+                                    Загрузка комментариев...
+                                </p>
+                            ) : detailsError ? (
+                                <div className="mb-3 flex flex-wrap items-center gap-3 rounded-[8px] border border-[#e2e0da] bg-[#f7f6f3] px-3.5 py-2.5 text-[13px] text-[#555751]">
+                                    <span>
+                                        Не удалось загрузить комментарии и
+                                        вложения.
+                                    </span>
+                                    {onRetry && (
+                                        <button
+                                            type="button"
+                                            onClick={onRetry}
+                                            className="cursor-pointer rounded-[6px] border border-[#20211f] bg-white px-2.5 py-1 text-[12px] font-medium text-[#20211f] hover:bg-[#f0efeb]"
+                                        >
+                                            Повторить
+                                        </button>
+                                    )}
+                                </div>
+                            ) : (
+                                <CommentList
+                                    comments={detail.comments}
+                                    canReply={
+                                        user !== null &&
+                                        (detail.discussion_open || isModerator)
+                                    }
+                                    expandedBranches={expandedBranches}
+                                    highlightedTarget={highlightedTarget}
+                                    onToggleBranch={(id, expand) =>
+                                        setExpandedBranches((prev) => ({
+                                            ...prev,
+                                            [id]: expand,
+                                        }))
+                                    }
+                                    onReply={(comment) => {
+                                        setReplyTo(comment);
+                                        formSectionRef.current?.scrollIntoView({
+                                            behavior: 'smooth',
+                                            block: 'center',
+                                        });
+                                        requestAnimationFrame(() =>
+                                            commentTextareaRef.current?.focus(),
+                                        );
+                                    }}
+                                    onReport={onReport}
+                                    onQuoteClick={handleQuoteClick}
+                                    onCommentUpdated={(updated) =>
+                                        onCommentUpdated(detail.id, updated)
+                                    }
+                                />
+                            )}
 
                             <div ref={formSectionRef}>
                                 <CommentForm
