@@ -43,7 +43,7 @@ export function Sidebar({
 
     return (
         <aside className="grid content-start gap-3">
-            <div className="rounded-[12px] border border-[#e2e0da] bg-white p-4 shadow-[0_1px_2px_#20211f0a]">
+            <div className="hidden rounded-[12px] border border-[#e2e0da] bg-white p-4 shadow-[0_1px_2px_#20211f0a] md:block">
                 <h3 className="mb-3 text-[14px] leading-5 font-semibold text-[#20211f]">
                     Сферы
                 </h3>

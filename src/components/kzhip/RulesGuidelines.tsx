@@ -7,7 +7,7 @@ export function RulesGuidelines() {
         <details
             open={open}
             onToggle={(e) => setOpen(e.currentTarget.open)}
-            className="mb-4 rounded-[10px] border border-[#e2e0da] bg-white shadow-[0_1px_2px_#20211f0a]"
+            className="mb-2.5 rounded-[10px] border border-[#e2e0da] bg-white shadow-[0_1px_2px_#20211f0a] md:mb-4"
         >
             <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between px-4 py-3 text-[14px] font-medium text-[#20211f] select-none [&::-webkit-details-marker]:hidden">
                 <span>Правила подачи и формат обращения</span>

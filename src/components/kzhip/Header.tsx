@@ -1,4 +1,4 @@
-import { Bell } from 'lucide-react';
+import { Bell, LogOut } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '@/lib/auth';
@@ -61,13 +61,13 @@ export function Header({
 
     return (
         <header className="mx-auto flex min-h-14 w-[min(100%-24px,1440px)] flex-wrap items-center justify-between gap-2 border-b border-[#e2e0da] bg-[#f7f6f3] py-2.5 sm:min-h-16 sm:justify-end sm:gap-3 sm:py-0 md:w-[min(100%-48px,1440px)]">
-            <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end sm:gap-3">
+            <div className="flex w-full flex-wrap items-start justify-between gap-2 sm:w-auto sm:items-center sm:justify-end sm:gap-3">
                 {user ? (
                     <>
-                        <div className="flex items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-2">
                             <Link
                                 href="/settings/profile"
-                                className="max-w-[140px] truncate text-[13px] font-medium text-[#20211f] transition-colors hover:text-[#555751] sm:max-w-none"
+                                className="max-w-[130px] truncate text-[13px] font-medium text-[#20211f] transition-colors hover:text-[#555751] sm:max-w-none"
                                 title="Настройки профиля"
                             >
                                 {user.nickname}
@@ -214,7 +214,7 @@ export function Header({
                             </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
+                        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2.5">
                             <Link
                                 href="/my-reports"
                                 className="inline-flex min-h-8 items-center rounded-[8px] border border-[#e2e0da] bg-white px-2.5 py-1 text-[12px] font-medium text-[#20211f] transition-colors hover:bg-[#f0efeb] sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-[13px]"
@@ -236,9 +236,11 @@ export function Header({
                                     logout();
                                     toast.success('Вы вышли из аккаунта.');
                                 }}
-                                className="inline-flex min-h-8 cursor-pointer items-center rounded-[8px] border border-[#e2e0da] bg-white px-2.5 py-1 text-[12px] font-medium text-[#20211f] transition-colors hover:bg-[#f0efeb] sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-[13px]"
+                                aria-label="Выйти"
+                                title="Выйти"
+                                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-[#e2e0da] bg-white text-[#20211f] transition-colors hover:bg-[#f0efeb] sm:h-9 sm:w-9"
                             >
-                                Выйти
+                                <LogOut className="h-4 w-4" />
                             </button>
                             <button
                                 type="button"

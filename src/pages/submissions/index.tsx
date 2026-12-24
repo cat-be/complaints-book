@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { CreateSubmissionModal } from '@/components/kzhip/CreateSubmissionModal';
 import { Filters } from '@/components/kzhip/Filters';
 import { Header } from '@/components/kzhip/Header';
+import { MobileCategories } from '@/components/kzhip/MobileCategories';
 import { ReportModal } from '@/components/kzhip/ReportModal';
 import { RulesGuidelines } from '@/components/kzhip/RulesGuidelines';
 import { Sidebar } from '@/components/kzhip/Sidebar';
@@ -523,6 +524,12 @@ export default function SubmissionsIndex() {
                     </section>
 
                     <RulesGuidelines />
+
+                    <MobileCategories
+                        categories={sidebarCategories}
+                        selectedCategory={categoryFilter}
+                        onSelectCategory={setCategoryFilter}
+                    />
 
                     <Filters
                         filters={activeFilters}
