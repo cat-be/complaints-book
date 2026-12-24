@@ -273,7 +273,7 @@ export function SubmissionDetail({
                     onClose();
                 }
             }}
-            className="fixed inset-0 z-40 flex items-center justify-center bg-[#17181575] p-4"
+            className="fixed inset-0 z-40 flex items-center justify-center bg-[#17181575] p-2 sm:p-4"
         >
             {canScrollModal && !loading && detail && (
                 <button
@@ -287,7 +287,7 @@ export function SubmissionDetail({
                             ? 'Прокрутить вниз'
                             : 'Прокрутить наверх'
                     }
-                    className="fixed right-5 bottom-5 z-50 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-[#cfcdc6] bg-white text-[#20211f] opacity-50 shadow-[0_4px_16px_#1718151f] transition-opacity duration-200 hover:opacity-100 sm:right-8 sm:bottom-8"
+                    className="fixed right-4 bottom-4 z-50 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#cfcdc6] bg-white text-[#20211f] opacity-50 shadow-[0_4px_16px_#1718151f] transition-opacity duration-200 hover:opacity-100 sm:right-8 sm:bottom-8 sm:h-11 sm:w-11"
                 >
                     {scrollDirection === 'down' ? (
                         <ArrowDown className="h-5 w-5" />
@@ -316,7 +316,7 @@ export function SubmissionDetail({
                 ref={modalScrollRef}
                 onScroll={updateScrollIndicator}
                 onMouseUp={handleTextMouseUp}
-                className="relative max-h-[90vh] w-[min(700px,100%)] overflow-auto rounded-[12px] border border-[#e2e0da] bg-white p-6 shadow-[0_12px_32px_#1718151a]"
+                className="relative max-h-[92vh] w-full overflow-x-hidden overflow-y-auto rounded-[12px] border border-[#e2e0da] bg-white p-4 shadow-[0_12px_32px_#1718151a] sm:max-h-[90vh] sm:w-[min(700px,100%)] sm:p-6"
             >
                 {loading || !detail ? (
                     <div className="relative py-10 text-center text-[14px] text-[#777972]">
@@ -358,7 +358,7 @@ export function SubmissionDetail({
                             </button>
                         </div>
 
-                        <h2 className="mt-3.5 mb-2 text-[20px] leading-7 font-semibold text-[#20211f]">
+                        <h2 className="mt-3.5 mb-2 text-[18px] leading-7 font-semibold break-words text-[#20211f] sm:text-[20px]">
                             {detail.title}
                         </h2>
 
@@ -366,7 +366,7 @@ export function SubmissionDetail({
                             id="submission-content"
                             data-quote-source="submission"
                             data-quote-author={detail.author_display}
-                            className={`mb-4 rounded-[8px] p-1 text-[14px] leading-[22px] text-[#555751] transition-colors duration-500 ${
+                            className={`mb-4 rounded-[8px] p-1 text-[14px] leading-[22px] break-words text-[#555751] transition-colors duration-500 ${
                                 highlightedTarget === 'submission-content'
                                     ? 'bg-[#ece8da] ring-2 ring-[#20211f]/25'
                                     : ''
@@ -413,19 +413,65 @@ export function SubmissionDetail({
                                     </p>
                                 )}
                                 {detail.evidence_files.length > 0 && (
-                                    <ul className="mt-2 grid gap-1.5">
-                                        {detail.evidence_files.map((file) => (
-                                            <li key={file.index}>
-                                                <a
-                                                    href={file.url}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="inline-flex items-center gap-1.5 text-[#20211f] underline underline-offset-2"
+                                    <ul className="mt-2.5 grid gap-3">
+                                        {detail.evidence_files.map((file) => {
+                                            const isImg =
+                                                file.mime_type.startsWith(
+                                                    'image/',
+                                                ) ||
+                                                /\.(png|jpe?g|webp|gif)$/i.test(
+                                                    file.name,
+                                                );
+
+                                            return (
+                                                <li
+                                                    key={file.index}
+                                                    className="space-y-1"
                                                 >
-                                                    Файл: {file.name}
-                                                </a>
-                                            </li>
-                                        ))}
+                                                    {isImg ? (
+                                                        <>
+                                                            <a
+                                                                href={file.url}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="block w-fit max-w-full"
+                                                            >
+                                                                <img
+                                                                    src={
+                                                                        file.url
+                                                                    }
+                                                                    alt={
+                                                                        file.name
+                                                                    }
+                                                                    loading="lazy"
+                                                                    onLoad={
+                                                                        updateScrollIndicator
+                                                                    }
+                                                                    className="max-h-[340px] max-w-full rounded-[6px] border border-[#e2e0da] bg-white object-contain"
+                                                                />
+                                                            </a>
+                                                            <a
+                                                                href={file.url}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="inline-flex items-center gap-1.5 text-[11px] break-all text-[#555751] underline underline-offset-2 hover:text-[#20211f]"
+                                                            >
+                                                                {file.name}
+                                                            </a>
+                                                        </>
+                                                    ) : (
+                                                        <a
+                                                            href={file.url}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="inline-flex items-center gap-1.5 break-all text-[#20211f] underline underline-offset-2"
+                                                        >
+                                                            Файл: {file.name}
+                                                        </a>
+                                                    )}
+                                                </li>
+                                            );
+                                        })}
                                     </ul>
                                 )}
                             </div>

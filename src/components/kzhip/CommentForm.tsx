@@ -135,7 +135,7 @@ export function CommentForm({
                 </p>
             )}
 
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                 <div className="flex flex-col gap-1">
                     {isModerator && (
                         <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[#555751]">

@@ -151,14 +151,18 @@ export function CommentList({
         return (
             <div
                 key={node.id}
-                className={depth > 0 ? 'ml-4 border-l border-[#e2e0da] pl-3' : ''}
+                className={
+                    depth > 0
+                        ? 'ml-2.5 border-l border-[#e2e0da] pl-2.5 sm:ml-4 sm:pl-3'
+                        : ''
+                }
             >
                 <div
                     id={`comment-${node.id}`}
                     data-quote-source="comment"
                     data-quote-id={node.id}
                     data-quote-author={node.author_display ?? 'Участник'}
-                    className={`my-2 rounded-[8px] border p-3 text-[13px] leading-5 transition-colors duration-500 ${
+                    className={`my-2 rounded-[8px] border p-3 text-[13px] leading-5 break-words transition-colors duration-500 ${
                         isHighlighted
                             ? 'border-[#20211f] bg-[#ece8da] ring-2 ring-[#20211f]/25'
                             : node.is_official

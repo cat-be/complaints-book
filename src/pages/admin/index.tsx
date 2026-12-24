@@ -125,27 +125,45 @@ export default function AdminIndex() {
             return;
         }
         let cancelled = false;
-        setLoading(true);
-        void apiGet<AdminDataResponse>('/admin')
-            .then((data) => {
-                if (cancelled) return;
-                setSubmissions(data.submissions);
-                setReports(data.reports);
-                setLogs(data.logs);
-                setCategories(data.categories);
-                setUsers(data.users);
-                setStatusOptions(data.statusOptions);
-            })
-            .catch(() => {
-                if (!cancelled) {
-                    toast.error('Не удалось загрузить панель управления.');
-                }
-            })
-            .finally(() => {
-                if (!cancelled) setLoading(false);
-            });
+        const loadAdmin = (silent = false) => {
+            if (!silent) setLoading(true);
+            void apiGet<AdminDataResponse>('/admin')
+                .then((data) => {
+                    if (cancelled) return;
+                    setSubmissions(data.submissions);
+                    setReports(data.reports);
+                    setLogs(data.logs);
+                    setCategories(data.categories);
+                    setUsers(data.users);
+                    setStatusOptions(data.statusOptions);
+                })
+                .catch(() => {
+                    if (!cancelled && !silent) {
+                        toast.error('Не удалось загрузить панель управления.');
+                    }
+                })
+                .finally(() => {
+                    if (!cancelled && !silent) setLoading(false);
+                });
+        };
+
+        loadAdmin(false);
+
+        const sync = () => {
+            if (document.visibilityState === 'visible') {
+                loadAdmin(true);
+            }
+        };
+
+        const interval = window.setInterval(sync, 12000);
+        window.addEventListener('focus', sync);
+        document.addEventListener('visibilitychange', sync);
+
         return () => {
             cancelled = true;
+            window.clearInterval(interval);
+            window.removeEventListener('focus', sync);
+            document.removeEventListener('visibilitychange', sync);
         };
     }, [ready, isModerator]);
 

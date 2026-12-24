@@ -51,9 +51,9 @@ export function SubmissionCard({
                 }
                 onOpenDetail(submission.id);
             }}
-            className="cursor-pointer rounded-[12px] border border-[#e2e0da] bg-white p-5 shadow-[0_1px_2px_#20211f0a] transition-colors hover:border-[#cfcdc6]"
+            className="cursor-pointer rounded-[12px] border border-[#e2e0da] bg-white p-3.5 shadow-[0_1px_2px_#20211f0a] transition-colors hover:border-[#cfcdc6] sm:p-5"
         >
-            <div className="flex min-h-5 flex-wrap items-center gap-2 text-[12px] leading-4 text-[#777972]">
+            <div className="flex min-h-5 flex-wrap items-center gap-1.5 text-[12px] leading-4 text-[#777972] sm:gap-2">
                 <span className="rounded-[5px] border border-[#e2e0da] bg-transparent px-[7px] py-[3px] text-[11px] leading-4 font-medium text-[#555751]">
                     {submission.type_label}
                 </span>
@@ -71,11 +71,11 @@ export function SubmissionCard({
                 </span>
             </div>
 
-            <h2 className="mt-3 mb-1.5 text-[18px] leading-6 font-semibold text-[#20211f]">
+            <h2 className="mt-3 mb-1.5 text-[17px] leading-6 font-semibold break-words text-[#20211f] sm:text-[18px]">
                 {submission.title}
             </h2>
 
-            <div className="mb-4 text-[14px] leading-[21px] text-[#555751]">
+            <div className="mb-4 text-[14px] leading-[21px] break-words text-[#555751]">
                 <BBCodeText text={submission.content} />
             </div>
 

@@ -148,6 +148,19 @@ export type NotificationItem = {
     created_at_formatted: string;
 };
 
+export type UserComplaintItem = {
+    id: number;
+    status: SubmissionStatus;
+    status_label: string;
+    title: string;
+    content: string;
+    category_name: string;
+    is_anonymous: boolean;
+    comments_count: number;
+    latest_official_reply: string | null;
+    created_at_formatted: string;
+};
+
 export type UserReportItem = {
     id: number;
     reportable_type: 'submission' | 'comment';

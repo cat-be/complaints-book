@@ -68,6 +68,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     useEffect(() => {
         void refreshMe();
+
+        const syncOnVisible = () => {
+            if (
+                document.visibilityState === 'visible' &&
+                getSessionToken()
+            ) {
+                void refreshMe();
+            }
+        };
+
+        const interval = window.setInterval(syncOnVisible, 10000);
+        window.addEventListener('focus', syncOnVisible);
+        document.addEventListener('visibilitychange', syncOnVisible);
+
+        return () => {
+            window.clearInterval(interval);
+            window.removeEventListener('focus', syncOnVisible);
+            document.removeEventListener('visibilitychange', syncOnVisible);
+        };
     }, [refreshMe]);
 
     const login = useCallback(

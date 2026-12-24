@@ -1468,40 +1468,89 @@ Deno.serve(async (req: Request): Promise<Response> => {
             const user = await getAuthUser(req);
             if (!user) return errorResponse('Требуется авторизация.', 401);
 
-            const rows = await sql<{
-                id: number;
-                reportable_type: 'submission' | 'comment';
-                reportable_id: number;
-                reason: string;
-                status: 'open' | 'reviewed' | 'dismissed';
-                admin_reply: string | null;
-                replied_at: Date | string | null;
-                replied_by_nickname: string | null;
-                reviewer_nickname: string | null;
-                created_at: Date | string | null;
-                sub_id: number | null;
-                sub_title: string | null;
-                com_sub_id: number | null;
-                com_content: string | null;
-                com_deleted_at: Date | string | null;
-            }[]>`
-                SELECT
-                    r.id, r.reportable_type, r.reportable_id, r.reason, r.status,
-                    r.admin_reply, r.replied_at, r.created_at,
-                    rep2.nickname AS replied_by_nickname,
-                    rev.nickname AS reviewer_nickname,
-                    s.id AS sub_id, s.title AS sub_title,
-                    c.submission_id AS com_sub_id, c.content AS com_content, c.deleted_at AS com_deleted_at
-                FROM kzhip.content_reports r
-                LEFT JOIN kzhip.users rev ON rev.id = r.reviewed_by
-                LEFT JOIN kzhip.users rep2 ON rep2.id = r.replied_by
-                LEFT JOIN kzhip.submissions s ON r.reportable_type = 'submission' AND s.id = r.reportable_id
-                LEFT JOIN kzhip.comments c ON r.reportable_type = 'comment' AND c.id = r.reportable_id
-                WHERE r.reporter_id = ${user.id}
-                ORDER BY r.created_at DESC
-            `;
+            const [complaintsRows, rows] = await Promise.all([
+                sql<{
+                    id: number;
+                    status: string;
+                    title: string;
+                    content: string;
+                    is_anonymous: boolean;
+                    created_at: Date | string | null;
+                    category_name: string | null;
+                    comments_count: string;
+                    latest_official_reply: string | null;
+                }[]>`
+                    SELECT
+                        s.id,
+                        s.status,
+                        s.title,
+                        s.content,
+                        s.is_anonymous,
+                        s.created_at,
+                        c.name AS category_name,
+                        (SELECT COUNT(*) FROM kzhip.comments cm WHERE cm.submission_id = s.id AND cm.deleted_at IS NULL)::text AS comments_count,
+                        (
+                            SELECT cm.content
+                            FROM kzhip.comments cm
+                            WHERE cm.submission_id = s.id
+                              AND cm.is_official = true
+                              AND cm.deleted_at IS NULL
+                            ORDER BY cm.created_at DESC
+                            LIMIT 1
+                        ) AS latest_official_reply
+                    FROM kzhip.submissions s
+                    LEFT JOIN kzhip.categories c ON c.id = s.category_id
+                    WHERE s.author_id = ${user.id}
+                      AND s.type = 'complaint'
+                    ORDER BY s.created_at DESC
+                `,
+                sql<{
+                    id: number;
+                    reportable_type: 'submission' | 'comment';
+                    reportable_id: number;
+                    reason: string;
+                    status: 'open' | 'reviewed' | 'dismissed';
+                    admin_reply: string | null;
+                    replied_at: Date | string | null;
+                    replied_by_nickname: string | null;
+                    reviewer_nickname: string | null;
+                    created_at: Date | string | null;
+                    sub_id: number | null;
+                    sub_title: string | null;
+                    com_sub_id: number | null;
+                    com_content: string | null;
+                    com_deleted_at: Date | string | null;
+                }[]>`
+                    SELECT
+                        r.id, r.reportable_type, r.reportable_id, r.reason, r.status,
+                        r.admin_reply, r.replied_at, r.created_at,
+                        rep2.nickname AS replied_by_nickname,
+                        rev.nickname AS reviewer_nickname,
+                        s.id AS sub_id, s.title AS sub_title,
+                        c.submission_id AS com_sub_id, c.content AS com_content, c.deleted_at AS com_deleted_at
+                    FROM kzhip.content_reports r
+                    LEFT JOIN kzhip.users rev ON rev.id = r.reviewed_by
+                    LEFT JOIN kzhip.users rep2 ON rep2.id = r.replied_by
+                    LEFT JOIN kzhip.submissions s ON r.reportable_type = 'submission' AND s.id = r.reportable_id
+                    LEFT JOIN kzhip.comments c ON r.reportable_type = 'comment' AND c.id = r.reportable_id
+                    WHERE r.reporter_id = ${user.id}
+                    ORDER BY r.created_at DESC
+                `,
+            ]);
 
             return json({
+                complaints: complaintsRows.map((s) => ({
+                    id: Number(s.id),
+                    status: s.status,
+                    status_label: STATUS_LABELS[s.status] ?? s.status,
+                    title: s.title,
+                    content: s.content,
+                    category_name: s.category_name ?? 'Прочее',
+                    is_anonymous: Boolean(s.is_anonymous),
+                    comments_count: Number(s.comments_count ?? 0),
+                    latest_official_reply: s.latest_official_reply ?? null,
+                    created_at_formatted: formatFullDateTime(s.created_at),
+                })),
                 reports: rows.map((r) => {
                     let submissionId: number | null = null;
                     let targetPreview = '';

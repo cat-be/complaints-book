@@ -49,14 +49,14 @@ export function Filters({
                 })}
             </div>
 
-            <div className="ml-auto flex flex-wrap items-center gap-2">
+            <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
                 <input
                     type="search"
                     value={searchInput}
                     onChange={(e) => onSearchInputChange(e.target.value)}
                     placeholder="Поиск по заголовку и тексту..."
                     aria-label="Поиск обращений"
-                    className="min-h-9 w-52 rounded-[7px] border border-[#e2e0da] bg-white px-3 py-1.5 text-[13px] text-[#20211f] placeholder:text-[#777972] focus:border-[#777972] focus:outline-none sm:w-64"
+                    className="min-h-9 min-w-0 flex-1 rounded-[7px] border border-[#e2e0da] bg-white px-3 py-1.5 text-[13px] text-[#20211f] placeholder:text-[#777972] focus:border-[#777972] focus:outline-none sm:w-64 sm:flex-none"
                 />
 
                 <select
@@ -67,7 +67,7 @@ export function Filters({
                         )
                     }
                     aria-label="Фильтр статуса"
-                    className="min-h-9 rounded-[7px] border border-[#e2e0da] bg-white px-2.5 py-1.5 text-[13px] text-[#555751] focus:border-[#777972] focus:outline-none"
+                    className="min-h-9 shrink-0 rounded-[7px] border border-[#e2e0da] bg-white px-2.5 py-1.5 text-[13px] text-[#555751] focus:border-[#777972] focus:outline-none"
                 >
                     <option value="all">Любой статус</option>
                     {statusOptions.map((option) => (

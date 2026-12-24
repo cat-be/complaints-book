@@ -87,28 +87,51 @@ export default function SubmissionsIndex() {
         () => initialParams.get('search') || '',
     );
 
-    const loadFeed = useCallback(async () => {
-        try {
-            const data = await apiGet<BootstrapResponse>('/bootstrap');
-            setSubmissionItems(data.submissions);
-            setActiveCategories(data.activeCategories);
-            setSidebarCategories(data.sidebarCategories);
-            setStatusOptions(data.statusOptions);
-            if (data.user !== undefined) {
-                setUser(data.user);
+    const loadFeed = useCallback(
+        async (silent = false) => {
+            try {
+                const data = await apiGet<BootstrapResponse>('/bootstrap');
+                setSubmissionItems(data.submissions);
+                setActiveCategories(data.activeCategories);
+                setSidebarCategories(data.sidebarCategories);
+                setStatusOptions(data.statusOptions);
+                if (data.user !== undefined) {
+                    setUser(data.user);
+                }
+                if (data.notifications) {
+                    setNotificationsState(data.notifications);
+                }
+            } catch {
+                if (!silent) {
+                    toast.error('Не удалось загрузить список обращений.');
+                }
+            } finally {
+                if (!silent) {
+                    setFeedLoading(false);
+                }
             }
-            if (data.notifications) {
-                setNotificationsState(data.notifications);
-            }
-        } catch {
-            toast.error('Не удалось загрузить список обращений.');
-        } finally {
-            setFeedLoading(false);
-        }
-    }, [setNotificationsState, setUser]);
+        },
+        [setNotificationsState, setUser],
+    );
 
     useEffect(() => {
-        void loadFeed();
+        void loadFeed(false);
+
+        const syncFeed = () => {
+            if (document.visibilityState === 'visible') {
+                void loadFeed(true);
+            }
+        };
+
+        const interval = window.setInterval(syncFeed, 10000);
+        window.addEventListener('focus', syncFeed);
+        document.addEventListener('visibilitychange', syncFeed);
+
+        return () => {
+            window.clearInterval(interval);
+            window.removeEventListener('focus', syncFeed);
+            document.removeEventListener('visibilitychange', syncFeed);
+        };
     }, [loadFeed]);
 
     const pendingOpenId = useMemo(() => {
@@ -157,20 +180,86 @@ export default function SubmissionsIndex() {
         });
     }, [submissionItems, typeFilter, statusFilter, categoryFilter, searchInput]);
 
-    const loadSubmissionDetail = useCallback(async (submissionId: number) => {
-        setDetailLoading(true);
-        try {
-            const detail = await apiGet<SubmissionDetailData>(
-                `/submissions/${submissionId}`,
-            );
-            setDetailData(detail);
-        } catch {
-            toast.error('Не удалось загрузить подробности обращения.');
-            setDetailOpen(false);
-        } finally {
-            setDetailLoading(false);
+    const loadSubmissionDetail = useCallback(
+        async (submissionId: number, silent = false) => {
+            if (!silent) {
+                setDetailLoading(true);
+            }
+            try {
+                const detail = await apiGet<SubmissionDetailData>(
+                    `/submissions/${submissionId}`,
+                );
+                setDetailData((prev) => {
+                    if (
+                        prev &&
+                        prev.id === detail.id &&
+                        prev.evidence_files.length ===
+                            detail.evidence_files.length &&
+                        prev.evidence_files.every(
+                            (f, idx) =>
+                                f.name === detail.evidence_files[idx]?.name,
+                        )
+                    ) {
+                        // Preserve signed image URLs across silent polls so previews don't flicker.
+                        return { ...detail, evidence_files: prev.evidence_files };
+                    }
+                    return detail;
+                });
+
+                setSubmissionItems((items) =>
+                    items.map((item) =>
+                        item.id === detail.id
+                            ? {
+                                  ...item,
+                                  status: detail.status,
+                                  status_label: detail.status_label,
+                                  discussion_open: detail.discussion_open,
+                                  positive_count: detail.positive_count,
+                                  negative_count: detail.negative_count,
+                                  user_reaction: detail.user_reaction,
+                                  notify_mode: detail.notify_mode,
+                                  comments_count: detail.comments.length,
+                              }
+                            : item,
+                    ),
+                );
+            } catch {
+                if (!silent) {
+                    toast.error('Не удалось загрузить подробности обращения.');
+                    setDetailOpen(false);
+                }
+            } finally {
+                if (!silent) {
+                    setDetailLoading(false);
+                }
+            }
+        },
+        [],
+    );
+
+    const activeDetailId = detailOpen ? (detailData?.id ?? null) : null;
+
+    useEffect(() => {
+        if (activeDetailId === null) {
+            return;
         }
-    }, []);
+
+        const syncDetail = () => {
+            if (document.visibilityState === 'visible') {
+                void loadSubmissionDetail(activeDetailId, true);
+            }
+        };
+
+        const interval = window.setInterval(syncDetail, 4000);
+        window.addEventListener('focus', syncDetail);
+        document.addEventListener('visibilitychange', syncDetail);
+
+        return () => {
+            window.clearInterval(interval);
+            window.removeEventListener('focus', syncDetail);
+            document.removeEventListener('visibilitychange', syncDetail);
+        };
+    }, [activeDetailId, loadSubmissionDetail]);
 
     useEffect(() => {
         if (pendingOpenId !== null) {
@@ -413,7 +502,7 @@ export default function SubmissionsIndex() {
 
     return (
         <>
-            <div className="min-h-screen bg-[#f7f6f3] text-[#20211f]">
+            <div className="min-h-screen overflow-x-hidden bg-[#f7f6f3] text-[#20211f]">
                 <Header
                     user={user}
                     notifications={notificationsState}
@@ -426,9 +515,9 @@ export default function SubmissionsIndex() {
                     }
                 />
 
-                <main className="mx-auto w-[min(100%-32px,1440px)] md:w-[min(100%-48px,1440px)]">
-                    <section className="pt-8 pb-6">
-                        <h1 className="text-[26px] leading-[1.2] font-semibold text-[#20211f] sm:text-[30px]">
+                <main className="mx-auto w-[min(100%-24px,1440px)] md:w-[min(100%-48px,1440px)]">
+                    <section className="pt-5 pb-4 sm:pt-8 sm:pb-6">
+                        <h1 className="text-[22px] leading-[1.2] font-semibold text-[#20211f] sm:text-[30px]">
                             Книга жалоб и предложений
                         </h1>
                     </section>
